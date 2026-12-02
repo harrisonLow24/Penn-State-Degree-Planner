@@ -1,7 +1,7 @@
 """Integration tests for the Course Planner's actual Flask/DuckDB endpoints.
 
-Every test starts with a fresh temporary database populated from db/schema.sql
-and db/data.sql. No test reads or changes the application's regular database.
+Every test starts with a new temporary database populated from db/schema.sql
+and db/data.sql. No reads or changes to the application's regular database.
 """
 import importlib.util
 from pathlib import Path
@@ -39,7 +39,6 @@ def plan_for_second_student(client):
 
 def add_other_section(client, *, start, end):
     # /api/time_conflicts compares the two planned sections' meetings.
-    # The seeded CMPSC 431W meeting is Tuesday 11:15-12:05.
     planner = client.application.view_functions["health"].__globals__
     database = planner["DB_PATH"]
     with duckdb.connect(database) as connection:
