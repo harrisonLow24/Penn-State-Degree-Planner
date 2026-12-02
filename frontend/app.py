@@ -420,7 +420,7 @@ def time_conflicts():
 
     rows = run_query("""
         SELECT a.section_id AS sec_a, b.section_id AS sec_b,
-               a.days_of_week, a.start_time, a.end_time, b.start_time AS b_start, b.end_time AS b_end
+               a.days_of_week, CAST(a.start_time AS VARCHAR) AS start_time, CAST(a.end_time AS VARCHAR) AS end_time, CAST(b.start_time AS VARCHAR) AS b_start, CAST(b.end_time AS VARCHAR) AS b_end
         FROM meeting a
         JOIN meeting b
           ON a.section_id <> b.section_id
