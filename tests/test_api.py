@@ -186,3 +186,27 @@ def test_health_reports_test_database_and_tables(client):
 def test_plan_requires_plan_id(client):
     response = client.get("/api/plan")
     assert response.status_code == 400
+
+
+def test_recommended_course_can_be_added_after_prerequisite(client):
+    # A first-year course in the seeded student's major, requiring Discrete Math.
+    database = client.application.view_functions["health"].__globals__["DB_PATH"]
+    with duckdb.connect(database) as connection:
+        connection.execute("INSERT INTO course (course_id, title, subject, cata_num, credits) VALUES (2004, 'Lab', 'TEST', '101', '3')")
+        connection.execute("INSERT INTO course_prereq (cp_id, prereq_course_id, course_id, min_grade) VALUES (2, 2003, 2004, 2)")
+        connection.execute("INSERT INTO major_courses (major_course_id, major_id, course_id, eligible_course) VALUES (8003, 1, 2004, TRUE)")
+
+    student = {"stu_id": 1001, "plan_id": 6001}
+    def recommendations():
+        response = client.get("/api/recommendations", query_string=student)
+        assert response.status_code == 200
+        return [row["course_id"] for row in response.get_json()["items"]]
+
+    assert 2004 not in recommendations()
+    target = {"plan_id": 6001, "term_id": 8, "course_id": 2004}
+    assert client.post("/api/plan/add_course", json=target).status_code == 400
+    grade = {"stu_id": 1001, "course_id": 2003, "grade": "A"}
+    assert client.post("/api/history/add_course", json=grade).status_code == 200
+    assert 2004 in recommendations()
+    assert client.post("/api/plan/add_course", json=target).status_code == 200
+    assert 2004 not in recommendations()
