@@ -195,6 +195,30 @@ def get_plan():
     return jsonify({'items': rows, 'total_credits': total})
 
 # add a course to a plan by course_id
+EQUIVALENT_COURSES = (
+    {('CMPSC', '121'), ('CMPSC', '131')},
+    {('CMPSC', '122'), ('CMPSC', '132')},
+    {('CAS', '100A'), ('CAS', '100B')},
+    {('CMPSC', '483W'), ('CMPSC', '431W')},
+)
+
+
+def has_equiv_in_set(course, courses):
+    if course in courses:
+        return True
+    return any(course in group and not group.isdisjoint(courses)
+               for group in EQUIVALENT_COURSES)
+
+
+def prerequisites_satisfied(prerequisites, completed):
+    required = {(p['subject'], str(p['cata_num'])) for p in prerequisites}
+    # When both math alternatives are listed, either one satisfies this group.
+    math_options = required.intersection({('MATH', '110'), ('MATH', '140')})
+    if math_options and math_options.isdisjoint(completed):
+        return False
+    return all(has_equiv_in_set(course, completed) for course in required - math_options)
+
+
 @app.post('/api/plan/add_course')
 def add_course_to_plan():
     data = request.get_json(force=True)
@@ -243,27 +267,6 @@ def add_course_to_plan():
         return jsonify({'error': 'course_id does not exist'}), 400
     candidate_key = (course_row[0]['subject'], str(course_row[0]['cata_num']))
 
-    # equivalence sets (treat these as the same course)
-    EQUIV_SETS = [
-        {('CMPSC', '121'), ('CMPSC', '131')},
-        {('CMPSC', '122'), ('CMPSC', '132')},
-        {('CAS',   '100A'), ('CAS',   '100B')},
-        {('CMPSC', '483W'), ('CMPSC', '431W')},
-    ]
-
-    def equiv_group(key):
-        for group in EQUIV_SETS:
-            if key in group:
-                return group
-        return {key}
-
-    def has_equiv_in_set(key, key_set):
-        group = equiv_group(key)
-        for k in group:
-            if k in key_set:
-                return True
-        return False
-
     # block adding if an equivalent course is already completed or in plan
     if has_equiv_in_set(candidate_key, completed_sc) or has_equiv_in_set(candidate_key, planned_sc):
         return jsonify({'error': 'equivalent course already completed or in plan'}), 400
@@ -276,49 +279,7 @@ def add_course_to_plan():
         WHERE pre.course_id = ?
     """, (course_id,))
 
-    # explicit OR prereq sets (MATH 110 or 140)
-    OR_PREREQ_SETS = [
-        {('MATH', '110'), ('MATH', '140')},
-    ]
-
-    def prereqs_ok_for_course():
-        if not prereqs:
-            return True
-
-        used = set()
-        alt_groups = []
-
-        # build OR groups based on OR_PREREQ_SETS
-        for alt_def in OR_PREREQ_SETS:
-            group_keys = set()
-            for p in prereqs:
-                key_sc = (p['subject'], str(p['cata_num']))
-                if key_sc in alt_def:
-                    group_keys.add(key_sc)
-            if group_keys:
-                alt_groups.append(group_keys)
-                used.update(group_keys)
-
-        # everything else is a required prereq (AND)
-        required_prereqs = [
-            (p['subject'], str(p['cata_num']))
-            for p in prereqs
-            if (p['subject'], str(p['cata_num'])) not in used
-        ]
-
-        # all required prereqs must be satisfied (respecting equivalence)
-        for subj, cata in required_prereqs:
-            if not has_equiv_in_set((subj, cata), completed_sc):
-                return False
-
-        # each OR group must have at least one satisfied prereq
-        for group in alt_groups:
-            if not any(has_equiv_in_set(key_sc, completed_sc) for key_sc in group):
-                return False
-
-        return True
-
-    if not prereqs_ok_for_course():
+    if not prerequisites_satisfied(prereqs, completed_sc):
         return jsonify({'error': 'prerequisites not satisfied for this course'}), 400
 
     next_pc = run_query("SELECT COALESCE(MAX(pc_id),0)+1 AS nid FROM planned_course")[0]['nid']
@@ -681,27 +642,6 @@ def recommendations():
     """, (plan_id,))
     planned_sc = {(r['subject'], str(r['cata_num'])) for r in plan_courses if r['subject'] is not None}
 
-    # equivalence sets (treat these as the same course)
-    EQUIV_SETS = [
-        {('CMPSC', '121'), ('CMPSC', '131')},
-        {('CMPSC', '122'), ('CMPSC', '132')},
-        {('CAS',   '100A'), ('CAS',   '100B')},
-        {('CMPSC', '483W'), ('CMPSC', '431W')},
-    ]
-
-    def equiv_group(key):
-        for group in EQUIV_SETS:
-            if key in group:
-                return group
-        return {key}
-
-    def has_equiv_in_set(key, key_set):
-        group = equiv_group(key)
-        for k in group:
-            if k in key_set:
-                return True
-        return False
-
     blocked_sc = completed_sc.union(planned_sc)
 
     # prereqs for all candidate courses
@@ -718,49 +658,6 @@ def recommendations():
         for pr in pre_rows:
             cid = pr['course_id']
             prereq_map.setdefault(cid, []).append(pr)
-
-    # explicit OR prereq sets (MATH 110 or 140)
-    OR_PREREQ_SETS = [
-        {('MATH', '110'), ('MATH', '140')},
-    ]
-
-    def prereqs_ok(row):
-        plist = prereq_map.get(row['course_id'], [])
-        if not plist:
-            return True
-
-        used = set()
-        alt_groups = []
-
-        # build OR groups based on OR_PREREQ_SETS
-        for alt_def in OR_PREREQ_SETS:
-            group_keys = set()
-            for p in plist:
-                key_sc = (p['subject'], str(p['cata_num']))
-                if key_sc in alt_def:
-                    group_keys.add(key_sc)
-            if group_keys:
-                alt_groups.append(group_keys)
-                used.update(group_keys)
-
-        # everything else is a required prereq (AND)
-        required_prereqs = [
-            (p['subject'], str(p['cata_num']))
-            for p in plist
-            if (p['subject'], str(p['cata_num'])) not in used
-        ]
-
-        # all required prereqs must be satisfied (respecting equivalence)
-        for subj, cata in required_prereqs:
-            if not has_equiv_in_set((subj, cata), completed_sc):
-                return False
-
-        # each OR group must have at least one satisfied prereq
-        for group in alt_groups:
-            if not any(has_equiv_in_set(key_sc, completed_sc) for key_sc in group):
-                return False
-
-        return True
 
     # order of courses for reccs
     flowsheet_order = [
@@ -858,7 +755,7 @@ def recommendations():
         key_sc = (r['subject'], str(r['cata_num']))
         if course_sem(r) > max_sem_to_show:
             continue
-        if not prereqs_ok(r):
+        if not prerequisites_satisfied(prereq_map.get(r['course_id'], []), completed_sc):
             continue
         if has_equiv_in_set(key_sc, blocked_sc):
             continue
