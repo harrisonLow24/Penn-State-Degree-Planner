@@ -46,7 +46,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The tests use temporary DuckDB databases to check course search, prerequisite rules, and changes to plans and course history.
+The 16 integration tests run against the Flask API using a fresh DuckDB database for each test. They cover sign-in and plan creation, catalog search, prerequisite checks, course recommendations, and database health. Schedule tests check that overlapping meetings count as conflicts and back-to-back meetings do not.
 
 ## Authors
 
