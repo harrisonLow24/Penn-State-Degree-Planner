@@ -26,7 +26,7 @@ python frontend/app.py
 
 The database setup and catalog import are one-time steps. To start the app again, run `python frontend/app.py`.
 
-Open [http://127.0.0.1:5000](http://127.0.0.1:5000) and enter a made-up ID such as `demo123`. Select **Computer Science B.S.**, then open **Plan** and search for **CMPSC 131**. Add it to the plan and click **View available schedules** to see its sections.
+Open [http://127.0.0.1:5000](http://127.0.0.1:5000) and enter a made-up ID such as `demo1234`. Select **Computer Science B.S.**, then open **Plan** and search for **CMPSC 131**. Add it to the plan and click **View available schedules** to see its sections.
 
 The app uses the CSV files in [`db/catalog/`](db/catalog/) for its course catalog and sample sections. It runs locally with Flask, DuckDB, and plain JavaScript.
 
